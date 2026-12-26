@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build 2026-12-26-8 -->
+<!-- build 2026-12-26-9 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -150,6 +150,7 @@
     <p style="color:#4d688b; font-size:.9rem; margin-top:-6px;">
       У прибора несколько поверок. Отметьте ту, которая относится к этой строке — по свидетельству, дате или модификации.
     </p>
+    <div id="pickTrace" style="background:#f2f6fc; border-radius:14px; padding:12px 16px; margin-bottom:16px; font-size:.9rem;"></div>
     <div id="pickList" style="max-height:50vh; overflow:auto; margin-bottom:18px;"></div>
     <div class="modal-actions">
       <button class="cancel-btn" id="pickCancelBtn">Отмена</button>
@@ -437,6 +438,20 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
       const list = document.getElementById('pickList');
       const cancel = document.getElementById('pickCancelBtn');
 
+      const trace = document.getElementById('pickTrace');
+      if (row.get) {
+        const q = gpeQuantity(row.get);
+        trace.innerHTML =
+          '<b>Прослеживаемость прибора:</b> ' + escapeHtml(row.get) +
+          (row.razryad ? ' · ' + escapeHtml(row.razryad) : '') +
+          '<div style="color:#4d688b; margin-top:4px;">' +
+            escapeHtml(GPE[String(row.get).toUpperCase()] || 'Наименование ГЭТ не загружено') +
+            (q ? ' — обеспечивает воспроизведение единицы: <b>' + escapeHtml(q) + '</b>' : '') +
+          '</div>';
+      } else {
+        trace.innerHTML = '<span style="color:#8a5a00;">ГЭТ для этой строки ещё не указан. Выберите поверку, затем заполните поле «ГЭТ» через ✏️.</span>';
+      }
+
       list.innerHTML = records.map((r, i) =>
         '<label style="display:block; border:1px solid #dde2ea; border-radius:14px; padding:12px 16px; margin-bottom:10px; cursor:pointer;">' +
           '<input type="radio" name="pickRec" value="' + i + '" style="margin-right:10px;">' +
@@ -445,7 +460,9 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
             'Свидетельство: ' + escapeHtml(r.docnum || '—') +
             ' · Модификация: ' + escapeHtml(r.modification || '—') +
           '</div>' +
-          '<div style="font-size:.85rem; color:#4d688b;">' + escapeHtml(r.title || '') + '</div>' +
+          '<div style="font-size:.85rem; color:#4d688b;">' + escapeHtml(r.title || '') +
+            (detectQuantity(r.title) ? ' · ' + escapeHtml(detectQuantity(r.title)) : '') +
+          '</div>' +
         '</label>'
       ).join('');
 
@@ -638,6 +655,40 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
   function gpeTitle(code) {
     if (!code) return 'Государственный первичный эталон не указан';
     return GPE[String(code).toUpperCase()] || 'Наименование ГЭТ не загружено';
+  }
+
+  const QUANTITY_RULES = [
+    [/сил[аы]?\s+постоянного\s+электрического\s+тока|силы\s+электрического\s+тока|сила\s+тока/i, 'сила электрического тока (ампер)'],
+    [/электрическ\w*\s+напряж|напряжени\w*\s+электрическ/i, 'электрическое напряжение (вольт)'],
+    [/электрическ\w*\s+сопротивлен|сопротивлени\w*\s+электрическ/i, 'электрическое сопротивление (ом)'],
+    [/давлени/i, 'давление (паскаль)'],
+    [/температур/i, 'температура (кельвин, градус)'],
+    [/влажност/i, 'влажность'],
+    [/расход/i, 'расход (объёмный или массовый)'],
+    [/объ[её]м/i, 'объём'],
+    [/масс[аы]/i, 'масса (килограмм)'],
+    [/длин[аы]/i, 'длина (метр)'],
+    [/частот/i, 'частота (герц)'],
+    [/мощност/i, 'мощность (ватт)'],
+    [/индукц|магнитн/i, 'магнитная величина'],
+    [/концентрац/i, 'концентрация'],
+    [/уровн/i, 'уровень'],
+    [/перемещени/i, 'перемещение'],
+    [/плотност/i, 'плотность'],
+    [/врем/i, 'время (секунда)']
+  ];
+
+  function detectQuantity(text) {
+    const s = String(text || '');
+    for (let i = 0; i < QUANTITY_RULES.length; i++) {
+      if (QUANTITY_RULES[i][0].test(s)) return QUANTITY_RULES[i][1];
+    }
+    return '';
+  }
+
+  function gpeQuantity(code) {
+    const name = GPE[String(code || '').toUpperCase()] || '';
+    return detectQuantity(name);
   }
 
   async function loadGpe() {
