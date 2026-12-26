@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build 2026-12-26-4 -->
+<!-- build 2026-12-26-5 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -196,14 +196,10 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
   }
 
   /* ---------- транспорт: облако или локально ---------- */
-  async function api(action, payload) {
-    const url = CONFIG.API_URL.trim() + (CONFIG.API_URL.includes('?') ? '&' : '?') + 'action=' + encodeURIComponent(action);
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(payload || {}),
-      redirect: 'follow'
-    });
+  async function api(action, params) {
+    const qs = new URLSearchParams(Object.assign({ action: action }, params || {}));
+    const url = CONFIG.API_URL.trim() + (CONFIG.API_URL.includes('?') ? '&' : '?') + qs.toString();
+    const res = await fetch(url, { cache: 'no-store', redirect: 'follow' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const data = await res.json();
     if (!data.ok) throw new Error(data.error || 'Ошибка сервера');
@@ -233,7 +229,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
         applySearch();
         progressText.textContent = 'Первичная заливка в Google Таблицу…';
         try {
-          await api('replaceAll', { records: INITIAL_DATA });
+          await replaceAll(INITIAL_DATA);
         } catch (e) {
           progressText.textContent = '';
           toast('Таблица пустая, записать данные не удалось: ' + e.message, 9000);
@@ -259,7 +255,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
 
   async function upsertRecord(rec) {
     if (isCloud()) {
-      const r = await api('save', { record: rec });
+      const r = await api('save', { record: JSON.stringify(rec) });
       return normalize(r.record || rec);
     }
     const idx = instruments.findIndex(i => i.id === rec.id);
@@ -271,13 +267,19 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
   }
 
   async function deleteRecord(id) {
-    if (isCloud()) await api('delete', { id });
+    if (isCloud()) await api('delete', { id: id });
     instruments = instruments.filter(i => i.id !== id);
     if (!isCloud()) saveLocal();
   }
 
   async function replaceAll(records) {
-    if (isCloud()) await api('replaceAll', { records });
+    if (isCloud()) {
+      await api('clear');
+      const chunk = 8;
+      for (let i = 0; i < records.length; i += chunk) {
+        await api('saveMany', { records: JSON.stringify(records.slice(i, i + chunk)) });
+      }
+    }
     instruments = records.map(normalize);
     if (!isCloud()) saveLocal();
   }
@@ -477,7 +479,12 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
 
     if (allChanged.length) {
       progressText.textContent = 'Сохранение…';
-      if (isCloud()) await api('saveMany', { records: allChanged });
+      if (isCloud()) {
+        const chunk = 8;
+        for (let i = 0; i < allChanged.length; i += chunk) {
+          await api('saveMany', { records: JSON.stringify(allChanged.slice(i, i + chunk)) });
+        }
+      }
       else saveLocal();
     }
 
