@@ -147,8 +147,8 @@
    Вставьте сюда URL веб-приложения Google Apps Script (заканчивается на /exec).
    Пока поле пустое, таблица работает в локальном режиме (localStorage). */
 const CONFIG = {
-  API_URL: "",      /* адрес веб-приложения Apps Script: хранение данных */
-  FGIS_PROXY: "https://functions.yandexcloud.net/d4ef2egcfefd0eddm9vh"    /* необязательно: адрес прокси в России для запросов к ФГИС */
+  API_URL: "https://script.google.com/macros/s/AKfycbzShN5vXDK1vm7YTlyXOHkWZxWmS1q1MCIZcG9DBJlYTWQdRWbnkoMV6FR7jILi4pBCHw/exec",
+  FGIS_PROXY: "https://functions.yandexcloud.net/d4ef2egcfefd0eddm9vh"
 };
 /* ================================================ */
 
@@ -290,7 +290,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
 
   function mapRecords(items) {
     return (items || []).map(it => ({
-      vriId: String(it.vri_id || ''),
+      vriId: String(it.vri_id || '').replace(/^1-/, ''),
       verifDate: it.verification_date || '',
       validUntil: it.valid_date || '',
       docnum: it.result_docnum || '',
@@ -301,8 +301,9 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     }));
   }
 
-  async function fgisDirectGroup(serial) {
+  async function fgisDirectGroup(serial, mit) {
     const params = new URLSearchParams({ mi_number: serial, rows: '100' });
+    if (mit) params.set('mit_number', mit);
     const res = await fetch('https://fgis.gost.ru/fundmetrology/eapi/vri?' + params.toString(), { cache: 'no-store' });
     if (!res.ok) throw new Error('HTTP ' + res.status);
     const json = await res.json();
@@ -312,11 +313,12 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
   /* Сначала пробуем обратиться к ФГИС напрямую из браузера (у пользователя
      российский IP). Если браузер блокирует ответ из-за CORS — идём через
      серверную часть Apps Script. */
-  async function fetchGroup(serial) {
+  async function fetchGroup(serial, reg) {
     if (!serial) return [];
+    const mit = mitFromReg(reg);
     let directError = null;
     try {
-      const direct = await fgisDirectGroup(serial);
+      const direct = await fgisDirectGroup(serial, mit);
       if (direct.length) return direct;
     } catch (e) {
       directError = e;
@@ -327,7 +329,8 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     }
     const proxy = CONFIG.FGIS_PROXY.trim();
     if (proxy) {
-      const url = proxy + (proxy.includes('?') ? '&' : '?') + 'serial=' + encodeURIComponent(serial);
+      const url = proxy + (proxy.includes('?') ? '&' : '?') + 'serial=' + encodeURIComponent(serial) +
+        (mit ? '&mit=' + encodeURIComponent(mit) : '');
       const res = await fetch(url, { cache: 'no-store' });
       if (!res.ok) throw new Error('Прокси ответил HTTP ' + res.status);
       const data = await res.json();
@@ -335,7 +338,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
       return data.records || [];
     }
 
-    const data = await api('fgisGroup', { serial: serial });
+    const data = await api('fgisGroup', { serial: serial, mit: mit });
     if (data.error) throw new Error('ФГИС ответил: ' + data.error);
     return data.records || [];
   }
@@ -402,7 +405,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     if (!row.serial) { toast('У прибора не указан заводской номер', 4000); return; }
     progressText.textContent = 'Запрос в ФГИС…';
     try {
-      const records = await fetchGroup(row.serial);
+      const records = await fetchGroup(row.serial, row.reg);
       if (!records.length) { toast('ФГИС не вернул ни одной поверки для зав. № ' + row.serial + '. Проверьте номер на сайте fgis.gost.ru', 6000); return; }
       const res = await applyGroup([row], records);
       if (res.changed.length) await upsertRecord(row);
@@ -430,8 +433,9 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
 
     const bySerial = {};
     instruments.forEach(row => {
-      const key = String(row.serial || '').trim();
-      if (!key) return;
+      const serial = String(row.serial || '').trim();
+      if (!serial) return;
+      const key = serial + '|' + mitFromReg(row.reg);
       (bySerial[key] = bySerial[key] || []).push(row);
     });
     const serials = Object.keys(bySerial);
@@ -440,9 +444,10 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     let lastError = '';
 
     for (let i = 0; i < serials.length; i++) {
-      progressText.textContent = 'Запрос ' + (i + 1) + ' из ' + serials.length + ' (зав. № ' + serials[i] + ')…';
+      const firstRow = bySerial[serials[i]][0];
+      progressText.textContent = 'Запрос ' + (i + 1) + ' из ' + serials.length + ' (зав. № ' + firstRow.serial + ')…';
       try {
-        cache[serials[i]] = await fetchGroup(serials[i]);
+        cache[serials[i]] = await fetchGroup(firstRow.serial, firstRow.reg);
       } catch (e) {
         cache[serials[i]] = [];
         total.errors += bySerial[serials[i]].length;
