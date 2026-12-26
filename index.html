@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build 2026-12-26-5 -->
+<!-- build 2026-12-26-8 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -107,7 +107,7 @@
         <th>№</th><th>Диапазон</th><th>Рег. номер</th><th>Наименование</th><th>Ссылка</th>
         <th class="sortable" data-field="verifDate">Дата поверки <span class="sort-indicator"></span></th>
         <th class="sortable" data-field="validUntil">Годен до <span class="sort-indicator"></span></th>
-        <th>Зав.№</th><th>Действия</th>
+        <th>Прослеживаемость</th><th>Зав.№</th><th>Действия</th>
       </tr>
       </thead>
       <tbody id="tableBody"></tbody>
@@ -132,12 +132,28 @@
       <label>Дата поверки</label><input type="text" id="fieldVerif" placeholder="08.12.2025">
       <label>Годен до</label><input type="text" id="fieldValid" placeholder="07.12.2026">
       <label>Зав.№</label><input type="text" id="fieldSerial" placeholder="514200">
+      <label>ГЭТ</label><input type="text" id="fieldGet" placeholder="ГЭТ4-91" list="getList">
+      <label>Разряд эталона</label><input type="text" id="fieldRazryad" placeholder="2 разряд">
+      <datalist id="getList"></datalist>
     </div>
     <div class="modal-actions">
       <button class="cancel-btn" id="cancelModalBtn">Отмена</button>
       <button class="save-btn" id="saveModalBtn">Сохранить</button>
     </div>
     <div style="font-size:.8rem; color:#6b7f99; margin-top:10px;">* обязательно только поле диапазона</div>
+  </div>
+</div>
+
+<div class="modal-overlay" id="pickOverlay">
+  <div class="modal-card" style="width:760px;">
+    <h3>🔍 Выберите нужную поверку</h3>
+    <p style="color:#4d688b; font-size:.9rem; margin-top:-6px;">
+      У прибора несколько поверок. Отметьте ту, которая относится к этой строке — по свидетельству, дате или модификации.
+    </p>
+    <div id="pickList" style="max-height:50vh; overflow:auto; margin-bottom:18px;"></div>
+    <div class="modal-actions">
+      <button class="cancel-btn" id="pickCancelBtn">Отмена</button>
+    </div>
   </div>
 </div>
 
@@ -149,7 +165,7 @@
    Пока поле пустое, таблица работает в локальном режиме (localStorage). */
 const CONFIG = {
   API_URL: "https://script.google.com/macros/s/AKfycbzShN5vXDK1vm7YTlyXOHkWZxWmS1q1MCIZcG9DBJlYTWQdRWbnkoMV6FR7jILi4pBCHw/exec",
-  FGIS_PROXY: "https://functions.yandexcloud.net/d4ef2egcfefd0eddm9vh"
+  FGIS_PROXY: "https://functions.yandexcloud.net/d4ee0glo1p5ov2o8294d"
 };
 /* ================================================ */
 
@@ -182,6 +198,8 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
   const fieldVerif = document.getElementById('fieldVerif');
   const fieldValid = document.getElementById('fieldValid');
   const fieldSerial = document.getElementById('fieldSerial');
+  const fieldGet = document.getElementById('fieldGet');
+  const fieldRazryad = document.getElementById('fieldRazryad');
   const cancelModal = document.getElementById('cancelModalBtn');
   const saveModal = document.getElementById('saveModalBtn');
   const toastEl = document.getElementById('toast');
@@ -213,6 +231,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
       link: item.link || '', verifDate: item.verifDate || '',
       validUntil: item.validUntil || '', serial: item.serial || '',
       vriId: item.vriId || '', docnum: item.docnum || '', mpDoc: item.mpDoc || '',
+      get: item.get || '', razryad: item.razryad || '',
       updatedAt: item.updatedAt || ''
     };
   }
@@ -412,6 +431,52 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     return { stats, changed };
   }
 
+  function showPicker(row, records) {
+    return new Promise(resolve => {
+      const overlay = document.getElementById('pickOverlay');
+      const list = document.getElementById('pickList');
+      const cancel = document.getElementById('pickCancelBtn');
+
+      list.innerHTML = records.map((r, i) =>
+        '<label style="display:block; border:1px solid #dde2ea; border-radius:14px; padding:12px 16px; margin-bottom:10px; cursor:pointer;">' +
+          '<input type="radio" name="pickRec" value="' + i + '" style="margin-right:10px;">' +
+          '<b>' + escapeHtml(r.verifDate || '—') + '</b> → годен до ' + escapeHtml(r.validUntil || '—') +
+          '<div style="font-size:.85rem; color:#4d688b; margin-top:4px;">' +
+            'Свидетельство: ' + escapeHtml(r.docnum || '—') +
+            ' · Модификация: ' + escapeHtml(r.modification || '—') +
+          '</div>' +
+          '<div style="font-size:.85rem; color:#4d688b;">' + escapeHtml(r.title || '') + '</div>' +
+        '</label>'
+      ).join('');
+
+      const close = (value) => {
+        overlay.classList.remove('active');
+        list.innerHTML = '';
+        cancel.onclick = null;
+        overlay.onclick = null;
+        resolve(value);
+      };
+
+      list.onchange = e => {
+        const idx = Number(e.target.value);
+        close(records[idx]);
+      };
+      cancel.onclick = () => close(null);
+      overlay.onclick = e => { if (e.target === overlay) close(null); };
+      overlay.classList.add('active');
+    });
+  }
+
+  function applyRecord(row, rec) {
+    row.verifDate = rec.verifDate || row.verifDate;
+    row.validUntil = rec.validUntil || '';
+    if (rec.link) row.link = rec.link;
+    row.vriId = rec.vriId || row.vriId;
+    row.docnum = rec.docnum || row.docnum;
+    row.mpDoc = rec.mpDoc || row.mpDoc;
+    row.updatedAt = new Date().toISOString();
+  }
+
   async function refreshRowById(id) {
     const row = instruments.find(i => i.id === id);
     if (!row) return;
@@ -419,14 +484,24 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     progressText.textContent = 'Запрос в ФГИС…';
     try {
       const records = await fetchGroup(row.serial, row.reg);
-      if (!records.length) { toast('ФГИС не вернул ни одной поверки для зав. № ' + row.serial + '. Проверьте номер на сайте fgis.gost.ru', 6000); return; }
-      const res = await applyGroup([row], records);
-      if (res.changed.length) await upsertRecord(row);
-      if (res.stats.ambiguous) toast('Найдено несколько поверок (' + records.length + '), нужную определить не удалось. Уточните ссылку на карточку поверки.', 6000);
-      else toast('Обновлено: ' + row.verifDate + ' → годен до ' + (row.validUntil || '—'), 4500);
+      if (!records.length) {
+        toast('ФГИС не вернул ни одной поверки для зав. № ' + row.serial + '. Проверьте номер на сайте fgis.gost.ru', 6000);
+        return;
+      }
+
+      let rec = pickRecord(row, records);
+      if (!rec) {
+        if (records.length === 1) rec = records[0];
+        else rec = await showPicker(row, records);
+        if (!rec) return;
+      }
+
+      applyRecord(row, rec);
+      await upsertRecord(row);
+      toast('Обновлено: ' + row.verifDate + ' → годен до ' + (row.validUntil || '—'), 4500);
     } catch (e) {
       toast('Ошибка: ' + (e.message === 'Failed to fetch'
-        ? 'браузер блокирует прямой запрос к ФГИС (CORS). Нужен облачный режим.'
+        ? 'браузер блокирует прямой запрос к ФГИС (CORS).'
         : e.message), 5500);
     } finally {
       progressText.textContent = '';
@@ -558,6 +633,44 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     ));
   }
 
+  const GPE = {};
+
+  function gpeTitle(code) {
+    if (!code) return 'Государственный первичный эталон не указан';
+    return GPE[String(code).toUpperCase()] || 'Наименование ГЭТ не загружено';
+  }
+
+  async function loadGpe() {
+    const stored = localStorage.getItem('gpe_catalog');
+    if (stored) {
+      try {
+        const arr = JSON.parse(stored);
+        arr.forEach(i => { if (i.code) GPE[i.code.toUpperCase()] = i.name; });
+        fillGetList();
+      } catch (e) {}
+    }
+    const base = CONFIG.FGIS_PROXY.trim();
+    if (!base) return;
+    try {
+      const res = await fetch(base + (base.includes('?') ? '&' : '?') + 'gpe=1', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      const items = data.items || [];
+      if (!items.length) return;
+      items.forEach(i => { if (i.code) GPE[i.code.toUpperCase()] = i.name; });
+      localStorage.setItem('gpe_catalog', JSON.stringify(items));
+      fillGetList();
+    } catch (e) { /* справочник необязателен */ }
+  }
+
+  function fillGetList() {
+    const list = document.getElementById('getList');
+    if (!list) return;
+    list.innerHTML = Object.keys(GPE).sort().map(code =>
+      '<option value="' + escapeHtml(code) + '">' + escapeHtml(GPE[code]) + '</option>'
+    ).join('');
+  }
+
   function shortenLink(url) {
     if (!url) return '';
     if (url.length <= 45) return url;
@@ -571,7 +684,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
 
   function renderTable() {
     if (!filteredInstruments.length) {
-      tbody.innerHTML = '<tr><td colspan="9" class="empty-message">Ничего не найдено</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="10" class="empty-message">Ничего не найдено</td></tr>';
       rowCountSpan.textContent = '0';
       return;
     }
@@ -592,6 +705,8 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
         '<td class="link-cell"><a href="' + escapeHtml(item.link || '#') + '" target="_blank" rel="noopener" title="' + escapeHtml(item.link) + '">' + escapeHtml(shortenLink(item.link)) + '</a></td>' +
         '<td>' + escapeHtml(item.verifDate) + '</td>' +
         '<td>' + escapeHtml(item.validUntil) + '</td>' +
+        '<td title="' + escapeHtml(gpeTitle(item.get)) + '">' + escapeHtml(item.get || '—') +
+          (item.razryad ? '<div style="font-size:.78rem; color:#5b7391;">' + escapeHtml(item.razryad) + '</div>' : '') + '</td>' +
         '<td>' + escapeHtml(item.serial) + '</td>' +
         '<td class="action-btns">' +
           '<button class="refresh-btn" data-id="' + item.id + '" title="Обновить из ФГИС">🔄</button>' +
@@ -638,9 +753,11 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
       fieldName.value = item.name || ''; fieldLink.value = item.link || '';
       fieldVerif.value = item.verifDate || ''; fieldValid.value = item.validUntil || '';
       fieldSerial.value = item.serial || '';
+      fieldGet.value = item.get || ''; fieldRazryad.value = item.razryad || '';
     } else {
       fieldRange.value = fieldReg.value = fieldName.value = fieldLink.value = '';
       fieldVerif.value = fieldValid.value = fieldSerial.value = '';
+      fieldGet.value = fieldRazryad.value = '';
     }
     modal.classList.add('active');
   }
@@ -660,13 +777,20 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
       range: fieldRange.value.trim(), reg: fieldReg.value.trim(),
       name: fieldName.value.trim(), link: fieldLink.value.trim(),
       verifDate: fieldVerif.value.trim(), validUntil: fieldValid.value.trim(),
-      serial: fieldSerial.value.trim()
+      serial: fieldSerial.value.trim(), get: fieldGet.value.trim().toUpperCase(),
+      razryad: fieldRazryad.value.trim()
     };
     if (!data.range) { alert('Поле "Диапазон" обязательно'); return; }
     try {
       if (editId) {
         const item = instruments.find(i => i.id === editId);
-        const saved = await upsertRecord({ ...item, ...data });
+        const merged = { ...item, ...data };
+        if (data.link !== (item.link || '')) {
+          merged.vriId = parseVriId(data.link);
+          merged.docnum = '';
+          merged.mpDoc = '';
+        }
+        const saved = await upsertRecord(merged);
         const idx = instruments.findIndex(i => i.id === editId);
         if (idx !== -1) instruments[idx] = saved;
       } else {
@@ -730,6 +854,7 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     applySearch();
   });
   initSort();
+  loadGpe();
 })();
 </script>
 </body>
