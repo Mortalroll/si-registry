@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- build 2026-12-26-9 -->
+<!-- build 2026-12-26-11 -->
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
@@ -432,6 +432,43 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
     return { stats, changed };
   }
 
+  const TRACE_CACHE = {};
+
+  function traceText(t) {
+    if (!t) return '';
+    const parts = [];
+    if (t.npe && t.npe.length) {
+      const n = t.npe[0];
+      const nm = GPE[String(n.code).toUpperCase()] || n.name || '';
+      parts.push('ГЭТ <b>' + escapeHtml(n.code) + '</b>' + (nm ? ' — ' + escapeHtml(nm) : ''));
+      const q = detectQuantity(nm);
+      if (q) parts.push('величина: ' + escapeHtml(q));
+    }
+    if (t.mieta && t.mieta.length && t.mieta[0].rankClass) {
+      parts.push('разряд: ' + escapeHtml(t.mieta[0].rankClass));
+    } else if (t.uve && t.uve.length && t.uve[0].rank) {
+      parts.push('разряд: ' + escapeHtml(t.uve[0].rank));
+    }
+    return parts.join(' · ');
+  }
+
+  async function fetchTrace(vriId) {
+    if (!vriId) return null;
+    const key = String(vriId);
+    if (TRACE_CACHE[key] !== undefined) return TRACE_CACHE[key];
+    const base = CONFIG.FGIS_PROXY.trim();
+    if (!base) return null;
+    try {
+      const res = await fetch(base + (base.includes('?') ? '&' : '?') + 'vri=' + encodeURIComponent(key), { cache: 'no-store' });
+      const data = await res.json();
+      TRACE_CACHE[key] = data.trace || null;
+      return TRACE_CACHE[key];
+    } catch (e) {
+      TRACE_CACHE[key] = null;
+      return null;
+    }
+  }
+
   function showPicker(row, records) {
     return new Promise(resolve => {
       const overlay = document.getElementById('pickOverlay');
@@ -452,8 +489,19 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
         trace.innerHTML = '<span style="color:#8a5a00;">ГЭТ для этой строки ещё не указан. Выберите поверку, затем заполните поле «ГЭТ» через ✏️.</span>';
       }
 
-      list.innerHTML = records.map((r, i) =>
-        '<label style="display:block; border:1px solid #dde2ea; border-radius:14px; padding:12px 16px; margin-bottom:10px; cursor:pointer;">' +
+      const knownGet = (vriId) => {
+        const hit = instruments.find(x => x.vriId && x.vriId === vriId && x.get);
+        return hit ? { get: hit.get, razryad: hit.razryad || '' } : null;
+      };
+
+      list.innerHTML = records.map((r, i) => {
+        const known = knownGet(r.vriId);
+        const traceHtml = known
+          ? '<div style="font-size:.85rem; margin-top:4px;">Прослеживается к <b>' + escapeHtml(known.get) + '</b>' +
+            (known.razryad ? ' · ' + escapeHtml(known.razryad) : '') +
+            (gpeQuantity(known.get) ? ' — ' + escapeHtml(gpeQuantity(known.get)) : '') + '</div>'
+          : '<div id="trace-' + i + '" style="font-size:.85rem; color:#8a5a00; margin-top:4px;">Определяем прослеживаемость…</div>';
+        return +
           '<input type="radio" name="pickRec" value="' + i + '" style="margin-right:10px;">' +
           '<b>' + escapeHtml(r.verifDate || '—') + '</b> → годен до ' + escapeHtml(r.validUntil || '—') +
           '<div style="font-size:.85rem; color:#4d688b; margin-top:4px;">' +
@@ -462,9 +510,24 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
           '</div>' +
           '<div style="font-size:.85rem; color:#4d688b;">' + escapeHtml(r.title || '') +
             (detectQuantity(r.title) ? ' · ' + escapeHtml(detectQuantity(r.title)) : '') +
-          '</div>' +
-        '</label>'
-      ).join('');
+          '</div>' + traceHtml +
+        '</label>';
+      }).join('');
+
+      records.forEach(async (r, i) => {
+        const el = document.getElementById('trace-' + i);
+        if (!el) return;
+        const t = await fetchTrace(r.vriId);
+        const cell = document.getElementById('trace-' + i);
+        if (!cell) return;
+        if (t && ((t.npe && t.npe.length) || (t.mieta && t.mieta.length))) {
+          cell.style.color = '#1a3a5c';
+          cell.innerHTML = traceText(t);
+        } else {
+          cell.style.color = '#8a5a00';
+          cell.innerHTML = 'Прослеживаемость в ФГИС не указана';
+        }
+      });
 
       const close = (value) => {
         overlay.classList.remove('active');
@@ -476,7 +539,10 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
 
       list.onchange = e => {
         const idx = Number(e.target.value);
-        close(records[idx]);
+        const rec = records[idx];
+        const t = TRACE_CACHE[String(rec.vriId)];
+        if (t) rec.trace = t;
+        close(rec);
       };
       cancel.onclick = () => close(null);
       overlay.onclick = e => { if (e.target === overlay) close(null); };
@@ -485,6 +551,12 @@ const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059",
   }
 
   function applyRecord(row, rec) {
+    if (rec.trace && rec.trace.npe && rec.trace.npe.length) {
+      row.get = rec.trace.npe[0].code || row.get;
+      if (rec.trace.mieta && rec.trace.mieta.length && rec.trace.mieta[0].rankClass) {
+        row.razryad = rec.trace.mieta[0].rankClass;
+      }
+    }
     row.verifDate = rec.verifDate || row.verifDate;
     row.validUntil = rec.validUntil || '';
     if (rec.link) row.link = rec.link;
