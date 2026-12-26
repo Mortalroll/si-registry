@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Реестр СИ · поверка и автообновление из ФГИС «Аршин»</title>
+<style>
+  * { box-sizing: border-box; font-family: 'Segoe UI', Roboto, system-ui, sans-serif; }
+  body { background:#eef2f6; margin:20px; display:flex; justify-content:center; }
+  .page-wrapper { width:100%; max-width:1500px; background:#fff; border-radius:24px;
+    box-shadow:0 15px 35px rgba(0,20,40,.15); padding:20px 18px; }
+  .header-row { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between;
+    margin-bottom:16px; gap:12px; }
+  h2 { margin:0; font-weight:500; color:#1a2b3e; font-size:1.55rem; }
+  .search-block { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  .search-input { padding:10px 18px; border:1px solid #cbd5e1; border-radius:40px; font-size:.95rem;
+    width:250px; max-width:100%; background:#f9fcff; }
+  .search-input:focus { border-color:#2d3c5e; outline:none; box-shadow:0 0 0 3px rgba(45,60,94,.2); }
+  .add-btn, .refresh-all-btn { border:none; padding:9px 22px; border-radius:40px; font-size:.95rem;
+    font-weight:500; cursor:pointer; display:inline-flex; align-items:center; gap:5px; white-space:nowrap; }
+  .add-btn { background:#2d3c5e; color:#fff; }
+  .add-btn:hover { background:#1f2a44; }
+  .refresh-all-btn { background:#0f7b6c; color:#fff; }
+  .refresh-all-btn:hover { background:#0b6154; }
+  .refresh-all-btn:disabled, .add-btn:disabled { opacity:.55; cursor:default; }
+  .table-wrapper { overflow-x:auto; border-radius:16px; border:1px solid #dde2ea; background:#fff;
+    margin:15px 0 10px; }
+  table { width:100%; border-collapse:collapse; font-size:.85rem; min-width:1250px; }
+  th { background:#e9edf4; color:#0f263b; font-weight:600; padding:10px 6px; white-space:nowrap;
+    text-align:center; border-bottom:2px solid #b8c5d6; }
+  th.sortable { cursor:pointer; user-select:none; }
+  th.sortable .sort-indicator { display:inline-block; width:12px; margin-left:4px; }
+  td { padding:9px 6px; border-bottom:1px solid #e2e7f0; vertical-align:middle; word-break:break-word; }
+  tr:hover td { background-color:#f4f9ff; }
+  .expiring-row { background-color:#ffe6e6 !important; }
+  .expiring-row:hover td { background-color:#ffd6d6 !important; }
+  .link-cell a { color:#1565c0; text-decoration:none; word-break:break-all; font-size:.82rem; }
+  .link-cell a:hover { text-decoration:underline; }
+  .action-btns { display:flex; gap:4px; justify-content:center; }
+  .edit-btn, .delete-btn, .refresh-btn { border:none; background:transparent; font-size:1.1rem;
+    cursor:pointer; padding:2px 5px; border-radius:20px; }
+  .edit-btn { color:#2b5f8a; } .edit-btn:hover { background:#e0ebf7; }
+  .delete-btn { color:#b71c1c; } .delete-btn:hover { background:#ffebee; }
+  .refresh-btn { color:#0f7b6c; } .refresh-btn:hover { background:#e0f3ef; }
+  .index-col { font-weight:500; color:#2e3f59; text-align:center; width:35px; }
+  .footer-row { display:flex; justify-content:space-between; align-items:center; gap:10px;
+    margin-top:12px; color:#4d688b; font-size:.9rem; flex-wrap:wrap; }
+  .reset-btn { background:none; border:1px solid #b8c9dd; padding:5px 18px; border-radius:40px;
+    color:#2b4b6f; cursor:pointer; font-size:.85rem; }
+  .reset-btn:hover { background:#e3ecf5; }
+  .setup-banner { background:#fff8e1; border:1px solid #f2d98a; color:#7a5b00; border-radius:14px;
+    padding:10px 16px; font-size:.88rem; margin-bottom:14px; display:none; }
+  .setup-banner code { background:#fff; padding:1px 5px; border-radius:4px; }
+  .modal-overlay { position:fixed; top:0; left:0; width:100%; height:100%;
+    background:rgba(15,30,45,.6); backdrop-filter:blur(4px); display:flex; align-items:center;
+    justify-content:center; z-index:1100; visibility:hidden; opacity:0; transition:.2s; }
+  .modal-overlay.active { visibility:visible; opacity:1; }
+  .modal-card { background:#fff; width:600px; max-width:95%; border-radius:30px; padding:25px 30px;
+    box-shadow:0 35px 60px rgba(0,20,50,.5); transform:scale(.95); transition:.2s; }
+  .active .modal-card { transform:scale(1); }
+  .modal-card h3 { margin:0 0 20px; font-weight:500; color:#11263c; font-size:1.5rem;
+    border-left:5px solid #2d3c5e; padding-left:16px; }
+  .form-grid { display:grid; grid-template-columns:1fr 2fr; gap:15px 12px; align-items:center;
+    margin-bottom:25px; }
+  .form-grid label { font-weight:500; color:#2d4b6e; text-align:right; }
+  .form-grid input, .form-grid textarea { padding:9px 14px; border:1px solid #cbd5e1;
+    border-radius:24px; font-size:.9rem; width:100%; background:#fafdff; }
+  .form-grid input:focus, .form-grid textarea:focus { border-color:#2d3c5e; outline:none;
+    box-shadow:0 0 0 3px rgba(45,60,94,.15); }
+  .modal-actions { display:flex; justify-content:flex-end; gap:14px; }
+  .modal-actions button { border:none; padding:10px 28px; border-radius:40px; font-weight:600;
+    font-size:.95rem; cursor:pointer; }
+  .save-btn { background:#1f2a44; color:#fff; } .save-btn:hover { background:#101b30; }
+  .cancel-btn { background:#ecf2f9; color:#2b4a6f; } .cancel-btn:hover { background:#dbe4f0; }
+  .empty-message { text-align:center; padding:30px; color:#6b7f9a; font-style:italic; }
+  .sync-badge { font-size:.78rem; padding:3px 10px; border-radius:20px; white-space:nowrap; }
+  .sync-cloud { background:#e0f3ef; color:#0b6154; }
+  .sync-local { background:#fdecea; color:#a13a2c; }
+  .toast { position:fixed; bottom:22px; left:50%; transform:translateX(-50%) translateY(20px);
+    background:#1f2a44; color:#fff; padding:12px 22px; border-radius:40px; font-size:.9rem;
+    opacity:0; pointer-events:none; transition:.25s; z-index:1200; max-width:90%; }
+  .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
+  .progress { color:#0f7b6c; font-weight:500; }
+</style>
+</head>
+<body>
+<div class="page-wrapper">
+  <div class="setup-banner" id="setupBanner">
+    ⚠️ Общий режим не настроен: данные сохраняются только в этом браузере, автообновление из ФГИС недоступно.
+    Укажите адрес Google Apps Script в <code>CONFIG.API_URL</code> в начале скрипта страницы.
+  </div>
+
+  <div class="header-row">
+    <h2>📋 Реестр СИ, применяемых при поверке <span id="syncBadge" class="sync-badge sync-local">локально</span></h2>
+    <div class="search-block">
+      <input type="text" class="search-input" id="searchInput" placeholder="🔍 Поиск по всем полям...">
+      <button class="refresh-all-btn" id="refreshAllBtn" title="Запросить актуальные сведения по всем приборам">🔄 Обновить всё</button>
+      <button class="add-btn" id="addRowBtn">➕ Добавить прибор</button>
+    </div>
+  </div>
+
+  <div class="table-wrapper">
+    <table id="instrumentTable">
+      <thead>
+      <tr>
+        <th>№</th><th>Диапазон</th><th>Рег. номер</th><th>Наименование</th><th>Ссылка</th>
+        <th class="sortable" data-field="verifDate">Дата поверки <span class="sort-indicator"></span></th>
+        <th class="sortable" data-field="validUntil">Годен до <span class="sort-indicator"></span></th>
+        <th>Зав.№</th><th>Действия</th>
+      </tr>
+      </thead>
+      <tbody id="tableBody"></tbody>
+    </table>
+  </div>
+
+  <div class="footer-row">
+    <span>⚡ <span id="rowCount">0</span> приборов, поиск по всем полям</span>
+    <span class="progress" id="progressText"></span>
+    <button class="reset-btn" id="resetBtn">⟲ Исходный список</button>
+  </div>
+</div>
+
+<div class="modal-overlay" id="modalOverlay">
+  <div class="modal-card">
+    <h3 id="modalTitle">➕ Новый прибор</h3>
+    <div class="form-grid">
+      <label>Диапазон *</label><input type="text" id="fieldRange" placeholder="(-100)-150 кПа">
+      <label>Рег. номер</label><input type="text" id="fieldReg" placeholder="49250.16.3P.01453059">
+      <label>Наименование</label><textarea id="fieldName" rows="2" placeholder="Преобразователь..."></textarea>
+      <label>Ссылка</label><input type="url" id="fieldLink" placeholder="https://fgis.gost.ru/...">
+      <label>Дата поверки</label><input type="text" id="fieldVerif" placeholder="08.12.2025">
+      <label>Годен до</label><input type="text" id="fieldValid" placeholder="07.12.2026">
+      <label>Зав.№</label><input type="text" id="fieldSerial" placeholder="514200">
+    </div>
+    <div class="modal-actions">
+      <button class="cancel-btn" id="cancelModalBtn">Отмена</button>
+      <button class="save-btn" id="saveModalBtn">Сохранить</button>
+    </div>
+    <div style="font-size:.8rem; color:#6b7f99; margin-top:10px;">* обязательно только поле диапазона</div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ================== НАСТРОЙКА ==================
+   Вставьте сюда URL веб-приложения Google Apps Script (заканчивается на /exec).
+   Пока поле пустое, таблица работает в локальном режиме (localStorage). */
+const CONFIG = { API_URL: "https://script.google.com/macros/s/AKfycbzShN5vXDK1vm7YTlyXOHkWZxWmS1q1MCIZcG9DBJlYTWQdRWbnkoMV6FR7jILi4pBCHw/exec" };
+/* ================================================ */
+
+const INITIAL_DATA = [{"range":"(-100)-100 кПа","reg":"49250.16.3P.01453059","name":"Преобразователь давления измерительный PR-33X № 514200","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-488198628","verifDate":"08.12.2025","validUntil":"07.12.2026","serial":"514200"},{"range":"(-100)-250 кПа","reg":"49250.16.3P.01453061","name":"Преобразователь давления измерительный PR-33X № 535799","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-488198630","verifDate":"08.12.2025","validUntil":"07.12.2026","serial":"535799"},{"range":"(-100)-100 кПа","reg":"49250.16.3P.01219223","name":"Преобразователь давления измерительный PR-33X № 514198","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-392768491","verifDate":"03.12.2040","validUntil":"02.12.2041","serial":"514198"},{"range":"(-100)-250 кПа","reg":"49250.16.3P.01219226","name":"Преобразователь давления измерительный PR-33X № 535797","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-392748738","verifDate":"03.12.2040","validUntil":"02.12.2041","serial":"535797"},{"range":"(-100)-600 кПа","reg":"49250.16.3P.01453045","name":"Преобразователь давления измерительный PR-33X № 615259","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-488194134","verifDate":"08.12.2025","validUntil":"07.12.2026","serial":"615259"},{"range":"(-100)-600 кПа","reg":"49250.16.3P.01219221","name":"Преобразователь давления измерительный PR-33X № 615260","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-392761513","verifDate":"03.12.2040","validUntil":"02.12.2041","serial":"615260"},{"range":"(-100)-2500 кПа","reg":"49250.16.2P.01310213","name":"Преобразователь давления измерительный PR-33X № 614668","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768356","verifDate":"03.06.2025","validUntil":"02.06.2026","serial":"614668"},{"range":"(-100)-2500 кПа","reg":"49250.16.2P.01310214","name":"Преобразователь давления измерительный PR-33X № 615965","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768357","verifDate":"03.06.2025","validUntil":"02.06.2026","serial":"615965"},{"range":"0-60 МПа","reg":"49250.16.1P.01310212","name":"Преобразователь давления измерительный PR-33X № 728841","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768354","verifDate":"03.06.2025","validUntil":"02.06.2026","serial":"728841"},{"range":"0-2,5 кПа","reg":"49250.16.3P.01453062","name":"Преобразователь давления измерительный PR-41X № 70738","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-488198631","verifDate":"08.12.2025","validUntil":"07.12.2026","serial":"70738"},{"range":"0-2,5 кПа","reg":"49250.16.3P.01219218","name":"Преобразователь давления измерительный PR-41X № 70739","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-392764757","verifDate":"03.12.2040","validUntil":"02.12.2041","serial":"70739"},{"range":"0-25 кПа","reg":"49250.16.3P.01453060","name":"Преобразователь давления измерительный PR-41X № 44438","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-488198629","verifDate":"08.12.2025","validUntil":"07.12.2026","serial":"44438"},{"range":"0-6 МПа","reg":"33587.12.2P.00932645","name":"Преобразователь давления эталонный ПДЭ-010И № 2159769","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442753627","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"2159769"},{"range":"0-16 кПа","reg":"33587.12.2P.01310218","name":"Преобразователь давления эталонный ПДЭ-010И № 2134556","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768375","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"2134556"},{"range":"0-16 МПа","reg":"33587.12.2P.00932646","name":"Преобразователь давления эталонный ПДЭ-010И № 2100344","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757760","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"2100344"},{"range":"0-2,5 МПа","reg":"33587.12.2P.00932647","name":"Преобразователь давления эталонный ПДЭ-010И № 2096614","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757728","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"2096614"},{"range":"0-600 кПа","reg":"33587.12.2P.00932648","name":"Преобразователь давления эталонный ПДЭ-010И № 2080108","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757703","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"2080108"},{"range":"0-100 кПа","reg":"33587.12.2P.00932649","name":"Преобразователь давления эталонный ПДЭ-010И № 2040247","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757765","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"2040247"},{"range":"0-2,5 кПа","reg":"33587.12.3P.01310219","name":"Преобразователь давления эталонный ПДЭ-010И № 2134135","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768387","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"2134135"},{"range":"(-100)-200 кПа","reg":"68612.17.3P.01265921","name":"Манометр цифровой ЦМ200 № 1707002652","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-417181108","verifDate":"15.03.2025","validUntil":"14.03.2026","serial":"1707002652"},{"range":"(-100)-700 кПа","reg":"68612.17.3P.01265922","name":"Манометр цифровой ЦМ200 № 1804002278","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-417181109","verifDate":"15.03.2025","validUntil":"14.03.2026","serial":"1804002278"},{"range":"(-100)-3500 кПа","reg":"68612.17.3P.01265923","name":"Манометр цифровой ЦМ200 № 1710002295","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-417181110","verifDate":"15.03.2025","validUntil":"14.03.2026","serial":"1710002295"},{"range":"0-35 МПа","reg":"68612.17.3P.01265924","name":"Манометр цифровой ЦМ200 № 1709002063","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-417181112","verifDate":"15.03.2025","validUntil":"14.03.2026","serial":"1709002063"},{"range":"(-100)-700 кПа","reg":"68612.17.3P.01265920","name":"Манометр цифровой ЦМ200 № 1710002258","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-417181107","verifDate":"15.03.2025","validUntil":"14.03.2026","serial":"1710002258"},{"range":"(-0,8)-7 МПа","reg":"59865.15.2P.01310215","name":"Калибратор давления Fluke 2700G № 4603229","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-445501833","verifDate":"04.06.2025","validUntil":"03.06.2027","serial":"4603229"},{"range":"(-90)-4000 кПа","reg":"54357.13.2P.00932653","name":"Калибратор многофункциональный цифровой Additel 761R № 811170A0003","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324302","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"811170A0003"},{"range":"Ток","reg":"54357.13.2P.01311933","name":"Калибратор многофункциональный цифровой Additel 761R № 811170A0003","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440596431","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"811170A0003"},{"range":"(-2,5)-2,5 кПа","reg":"54357.13.3P.01311370","name":"Калибратор многофункциональный цифровой Additel 761R № 81117010012","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324301","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"81117010012"},{"range":"Ток","reg":"54357.13.2P.01311934","name":"Калибратор многофункциональный цифровой Additel 761R № 81117010012","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440596432","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"81117010012"},{"range":"(-90)-4000 кПа","reg":"54357.13.2P.00932652","name":"Калибратор многофункциональный цифровой Additel 761R № 81116010013","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324304","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"81116010013"},{"range":"Ток","reg":"54357.13.2P.01311935","name":"Калибратор многофункциональный цифровой Additel 761R № 81116010013","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440596433","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"81116010013"},{"range":"0-700 кПа","reg":"54357.13.2P.00932652","name":"Калибратор многофункциональный цифровой Additel 681R № 211H17270009","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757690","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"211H17270009"},{"range":"0-700 кПа","reg":"54357.13.2P.00933223","name":"Калибратор многофункциональный цифровой Additel 681R № 211H17270016","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757629","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"211H17270016"},{"range":"0-3500 кПа","reg":"54357.13.2P.00933224","name":"Калибратор многофункциональный цифровой Additel 681R № 211H171F0041","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757562","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"211H171F0041"},{"range":"0-35 МПа","reg":"54357.13.2P.00933225","name":"Калибратор многофункциональный цифровой Additel 681R № 211H17420005","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-442757687","verifDate":"30.05.2025","validUntil":"29.05.2026","serial":"211H17420005"},{"range":"Ток","reg":"54357.13.2P.00944172","name":"Калибратор многофункциональный цифровой Additel 223R с внешними модулями давления 160 R № 318A17020004","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-446283392","verifDate":"01.07.2025","validUntil":"30.06.2026","serial":"318A17020004"},{"range":"Модули","reg":"54357.13.2P.00932632","name":"Калибратор многофункциональный цифровой Additel 223R с внешними модулями давления 160 R № 318A17020004","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-447113961","verifDate":"26.06.2025","validUntil":"25.06.2026","serial":"318A17020004"},{"range":"0-16 кПа","reg":"54357.13.3P.00932631","name":"Калибратор многофункциональный цифровой Additel 223R с внешними модулями давления 160 R № 318A17020004","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-447113960","verifDate":"26.06.2025","validUntil":"25.06.2026","serial":"318A17020004"},{"range":"Ток","reg":"54357.13.2P.00944173","name":"Калибратор многофункциональный цифровой Additel 223R с внешними модулями давления 160 R № 318A17020009","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-446283391","verifDate":"26.06.2025","validUntil":"25.06.2026","serial":"318A17020009"},{"range":"Модули","reg":"54357.13.2P.00932630","name":"Калибратор многофункциональный цифровой Additel 223R с внешними модулями давления 160 R № 318A17020009","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-447113958","verifDate":"26.06.2025","validUntil":"25.06.2026","serial":"318A17020009"},{"range":"0-16 кПа","reg":"54357.13.3P.00932629","name":"Калибратор многофункциональный цифровой Additel 223R с внешними модулями давления 160 R № 318A17020009","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-447113957","verifDate":"26.06.2025","validUntil":"25.06.2026","serial":"318A17020009"},{"range":"Ток","reg":"52356.13.1P.00514744","name":"Калибратор давления портативный ЭЛЕМЕР ПКД-160 № 03П054","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-486598666","verifDate":"14.11.2025","validUntil":"13.11.2026","serial":"03П054"},{"range":"(-3)-(-100) кПа","reg":"52506.16.1P.00432920","name":"Манометр газовый грузопоршневой МГП-В № 142","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-448725927","verifDate":"01.07.2025","validUntil":"30.06.2027","serial":"142"},{"range":"3-250 кПа","reg":"52506.16.1P.00432921","name":"Манометр газовый грузопоршневой МГП-2,5 № 141","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-448725928","verifDate":"01.07.2025","validUntil":"30.06.2027","serial":"141"},{"range":"0,02-6 МПа","reg":"52189.16.1P.00432925","name":"Манометр грузопоршневой МП-60 № 1021","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-444210655","verifDate":"01.07.2025","validUntil":"30.06.2027","serial":"1021"},{"range":"0,2-60 МПа","reg":"52189.16.1P.00432924","name":"Манометр грузопоршневой МП-600 № 1022","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-445915003","verifDate":"01.07.2025","validUntil":"30.06.2027","serial":"1022"},{"range":"0-35 кПа","reg":"59867.15.3P.01213877","name":"Модуль давления Fluke 750 № 4813213","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-390439406","verifDate":"26.11.2024","validUntil":"25.11.2026","serial":"4813213"},{"range":"0-35 кПа","reg":"59867.15.3P.01213872","name":"Модуль давления Fluke 750 P03 № 4813214","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-390439090","verifDate":"26.11.2024","validUntil":"25.11.2026","serial":"4813214"},{"range":"0-70 МПа","reg":"59867.15.3P.01213879","name":"Модуль давления Fluke 750 P03 № 4820118","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-390439609","verifDate":"26.11.2024","validUntil":"25.11.2026","serial":"4820118"},{"range":"0-70 МПа","reg":"59867.15.3P.01213873","name":"Модуль давления Fluke 750 P03 № 4877022","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-390439155","verifDate":"26.11.2024","validUntil":"25.11.2026","serial":"4877022"},{"range":"0-2,5 кПа","reg":"59867.15.4P.01213875","name":"Модуль давления Fluke 750 P03 № 4801009","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-390439165","verifDate":"26.11.2024","validUntil":"25.11.2026","serial":"4801009"},{"range":"0-2,5 кПа","reg":"59867.15.4P.01213876","name":"Модуль давления Fluke 750 P03 № 4801008","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-390439195","verifDate":"26.11.2024","validUntil":"25.11.2026","serial":"4801008"},{"range":"0-200 кПа абс","reg":"59867.15.3P.01279893","name":"Модуль давления Fluke 750 P03 № 5093146","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424043775","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5093146"},{"range":"(-100)-700 кПа","reg":"59867.15.3P.01279892","name":"Модуль давления Fluke 750 P03 № 5128146","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424043774","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5128146"},{"range":"0-2000 кПа абс","reg":"59867.15.3P.01279888","name":"Модуль давления Fluke 750 P03 № 5107557","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424043770","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5107557"},{"range":"(-100)-200 кПа","reg":"59867.15.3P.00815043","name":"Модуль давления Fluke 750 P03 № 5118079","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424378593","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5118079"},{"range":"(-100)-2000 кПа","reg":"59867.15.3P.01279889","name":"Модуль давления Fluke 750 P03 № 5044440","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424099066","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5044440"},{"range":"0-60 МПа","reg":"59867.15.3P.01279890","name":"Модуль давления Fluke 750 P03 № 5079040","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424043772","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5079040"},{"range":"0-7000 кПа","reg":"59867.15.3P.01279894","name":"Модуль давления Fluke 750 P03 № 5107529","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424043776","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5107529"},{"range":"0-34 МПа","reg":"59867.15.3P.01279891","name":"Модуль давления Fluke 750 P03 № 5079037","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-424043773","verifDate":"22.03.2025","validUntil":"21.03.2027","serial":"5079037"},{"range":"(-100)-200 кПа","reg":"73353.18.2P.01019625","name":"Калибратор давления Fluke 729 30G FC № 3878018","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324331","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"3878018"},{"range":"(-82,73)-2000 кПа","reg":"73353.18.2P.00972990","name":"Калибратор давления Fluke 729 300G FC № 5128307","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324329","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"5128307"},{"range":"0-160 кПа","reg":"77090.19.3P.00970455","name":"Преобразователь давления эталонный ЭЛМЕТРО-Паскаль-04, мод. 160К","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-486987018","verifDate":"04.12.2025","validUntil":"03.12.2026","serial":"3753"},{"range":"напряжение","reg":"73828.19.3P.01253658","name":"Калибратор многофункциональный ЭЛМЕТРО-Паскаль-03-0,005","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-410556321","verifDate":"14.02.2025","validUntil":"13.02.2026","serial":"0242"},{"range":"Ток","reg":"73828.19.2P.01253659","name":"Калибратор многофункциональный ЭЛМЕТРО-Паскаль-03-0,005","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-410556595","verifDate":"14.02.2025","validUntil":"13.02.2026","serial":"0242"},{"range":"(-100)-10000 кПа","reg":"27758.08.1P.00820240","name":"Калибратор-контроллер давления PPC4","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768386","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"1447"},{"range":"(-100)-2000 кПа","reg":"27758.08.1P.01140463","name":"Калибратор-контроллер давления RPM4","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-472556702","verifDate":"11.09.2025","validUntil":"10.09.2026","serial":"2668"},{"range":"0-2000 кПа абс","reg":"27758.08.1P.01418436","name":"Калибратор-контроллер давления RPM4","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-471237460","verifDate":"06.10.2025","validUntil":"05.10.2026","serial":"2668"},{"range":"(-100)-20000 кПа","reg":"71590.18.2P.00825292","name":"Калибратор давления Fluke 2271А","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324327","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"51420003"},{"range":"Ток","reg":"71590.18.2P.01133324","name":"Калибратор давления Fluke 2271А","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440634332","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"51420003"},{"range":"0-10000 кПа","reg":"97230.25.1P.01462139","name":"Калибраторы-контроллер давления Additel мод. Additel 793 №021250030012","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-493420689","verifDate":"26.12.2025","validUntil":"25.12.2026","serial":"021250030012"},{"range":"термостат","reg":"-","name":"Термостат жидкостный ВК40 М № R32520","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-393243935","verifDate":"05.12.2024","validUntil":"04.12.2026","serial":"R32520"},{"range":"термостат","reg":"-","name":"Термостат жидкостный ВК40 М № R32420","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-393243936","verifDate":"05.12.2024","validUntil":"04.12.2026","serial":"R32420"},{"range":"300-1200","reg":"1442.00.2P.01103455","name":"Преобразователь термоэлектрический платинородий-платиновый эталонный ППО №0542","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-432242531","verifDate":"13.05.2025","validUntil":"12.05.2026","serial":"0542"},{"range":"300-1200","reg":"1442.00.1P.01342406","name":"Преобразователь термоэлектрический платинородий-платиновый эталонный ППО-1-1250-01 №0290","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-457141766","verifDate":"18.08.2025","validUntil":"17.08.2026","serial":"290"},{"range":"300-1200","reg":"1442.00.1P.01342407","name":"Преобразователь термоэлектрический платинородий-платиновый эталонный ППО-1-1250-01 №0291","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-457141835","verifDate":"18.08.2025","validUntil":"17.08.2026","serial":"290"},{"range":"(-200)-0","reg":"65421.16.2P.01325459","name":"Термометр сопротивления платиновый вибропрочный эталонный ПТСВ-9-2","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-446994699","verifDate":"11.07.2025","validUntil":"10.07.2026","serial":"2989"},{"range":"0-450","reg":"65421.16.2P.01325456","name":"Термометр сопротивления платиновый вибропрочный эталонный ПТСВ-9-2","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-446994695","verifDate":"11.07.2025","validUntil":"10.07.2026","serial":"2989"},{"range":"(-50)-0","reg":"32777.06.2P.01325457","name":"Термометр сопротивления платиновый вибропрочный эталонный ПТСВ-1-2 №1551","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-446994697","verifDate":"11.07.2025","validUntil":"10.07.2026","serial":"1551"},{"range":"0-450","reg":"32777.06.2P.01325454","name":"Термометр сопротивления платиновый вибропрочный эталонный ПТСВ-1-2 №1551","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-446994693","verifDate":"11.07.2025","validUntil":"10.07.2026","serial":"1551"},{"range":"(-50)-0","reg":"57557.14.3P.01328092","name":"Термометр сопротивления платиновый вибропрочный эталонный ПТСВ-3Г-3 №1289","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-448581685","verifDate":"18.07.2025","validUntil":"17.07.2026","serial":"1289"},{"range":"0-500","reg":"57557.14.3P.01328091","name":"Термометр сопротивления платиновый вибропрочный эталонный ПТСВ-3Г-3 №1289","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-448581676","verifDate":"18.07.2025","validUntil":"17.07.2026","serial":"1289"},{"range":"-","reg":"40719.15.4P.00661080","name":"Термометр цифровой электронный ТЦЭ-005/М3 № 222-0098","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-450852788","verifDate":"28.07.2025","validUntil":"27.07.2026","serial":"222-0098"},{"range":"(-50)-0","reg":"61806.15.3P.01222495","name":"Термометр лабораторый электронный ЛТ-300 № 897247","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-486220863","verifDate":"03.12.2025","validUntil":"02.12.2026","serial":"897247"},{"range":"0-300","reg":"61806.15.3P.01222494","name":"Термометр лабораторый электронный ЛТ-300 № 897247","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-486220862","verifDate":"03.12.2025","validUntil":"02.12.2026","serial":"897247"},{"range":"300-1200","reg":"19254.10.2P.01308696","name":"Преобразователь термоэлектрический эталонный ТППО-1000/500 № 812","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-438882802","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"812"},{"range":"300-1200","reg":"19254.10.2P.01308695","name":"Преобразователь термоэлектрический эталонный ТППО-1000/500 № 813","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-438882801","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"813"},{"range":"0","reg":"58172.14.3P.01310208","name":"Устройство для реализации нулевой температуры ЭЛЕМЕР-УРНТ-01 № 21-3113","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768349","verifDate":"03.06.2025","validUntil":"02.06.2026","serial":"21-3113"},{"range":"(-50)-660","reg":"44371.10.3P.01119109","name":"Калибратор температуры сухоблочный Fluke 9144 № B7C942","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-347555256","verifDate":"06.06.2024","validUntil":"05.06.2026","serial":"B7C942"},{"range":"30-600","reg":"51100.12.3P.01310209","name":"Калибратор температуры PULSAR-35Cu-00/21 № N69817","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768350","verifDate":"03.06.2025","validUntil":"02.06.2027","serial":"N69817"},{"range":"ток","reg":"19973.06.1P.00428157","name":"Система поверки термопреобразователей автоматическая АСПТ № 22-430","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440304400","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"22-430"},{"range":"напряжение","reg":"19973.06.3P.00963318","name":"Система поверки термопреобразователей автоматическая АСПТ № 22-430","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440304403","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"22-430"},{"range":"сопротивление","reg":"19973.06.4P.00428158","name":"Система поверки термопреобразователей автоматическая АСПТ № 22-430","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440304398","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"22-430"},{"range":"50-500","reg":"45007.10.3P.01457134","name":"Калибратор температуры эталонный ЭЛЕМЕР-КТ-500 № 21-2726","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-490225319","verifDate":"19.12.2025","validUntil":"18.12.2026","serial":"21-2726"},{"range":"300-1100","reg":"50907.12.3P.01310207","name":"Калибратор температуры КТ-3 № 270","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768348","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"270"},{"range":"300-1100","reg":"50907.12.3P.01310206","name":"Калибратор температуры КТ-3 № 271","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-439768347","verifDate":"04.06.2025","validUntil":"03.06.2026","serial":"271"},{"range":"(-50)-160","reg":"65779.16.3P.01311369","name":"Калибратор температуры КТ-5.1М № 107","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324274","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"107"},{"range":"ток","reg":"65779.16.2P.00945077","name":"Калибратор температуры КТ-5.1М № 107","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440334521","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"107"},{"range":"напряжение","reg":"65779.16.3P.00945076","name":"Калибратор температуры КТ-5.1М № 107","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440334520","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"107"},{"range":"сопротивление","reg":"65779.16.4P.00945075","name":"Калибратор температуры КТ-5.1М № 107","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440334522","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"107"},{"range":"(-50)-160","reg":"65779.16.3P.01348288","name":"Калибратор температуры КТ-5.1М № 122","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460110320","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"122"},{"range":"ток","reg":"65779.16.2P.01348290","name":"Калибратор температуры КТ-5.1М № 122","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460110323","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"122"},{"range":"напряжение","reg":"65779.16.3P.01348291","name":"Калибратор температуры КТ-5.1М № 122","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460110324","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"122"},{"range":"сопротивление","reg":"65779.16.4P.01348289","name":"Калибратор температуры КТ-5.1М № 122","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460110321","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"122"},{"range":"40-500","reg":"65779.16.3P.01348274","name":"Калибратор температуры КТ-5.2М № 029","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460108848","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"029"},{"range":"ток","reg":"65779.16.2P.01348276","name":"Калибратор температуры КТ-5.2М № 029","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460108861","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"029"},{"range":"напряжение","reg":"65779.16.3P.01348277","name":"Калибратор температуры КТ-5.2М № 029","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460108868","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"029"},{"range":"сопротивление","reg":"65779.16.4P.01348275","name":"Калибратор температуры КТ-5.2М № 029","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-460108853","verifDate":"27.08.2025","validUntil":"26.08.2026","serial":"029"},{"range":"40-500","reg":"65779.16.3P.01311367","name":"Калибратор температуры КТ-5.2М № 030","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440324272","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"030"},{"range":"ток","reg":"65779.16.2P.00945074","name":"Калибратор температуры КТ-5.2М № 030","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440330283","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"030"},{"range":"напряжение","reg":"65779.16.3P.00945073","name":"Калибратор температуры КТ-5.2М № 030","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440330287","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"030"},{"range":"сопротивление","reg":"65779.16.4P.00945072","name":"Калибратор температуры КТ-5.2М № 030","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-440330285","verifDate":"05.06.2025","validUntil":"04.06.2026","serial":"030"},{"range":"напряжение","reg":"19736.11.3P.01105366","name":"Измеритель температуры многоканальный прецизионный МИТ8 № 1894","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-481446783","verifDate":"11.11.2025","validUntil":"10.11.2026","serial":"1894"},{"range":"сопротивление","reg":"19736.11.4P.01105367","name":"Измеритель температуры многоканальный прецизионный МИТ8 № 1894","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-481446784","verifDate":"11.11.2025","validUntil":"10.11.2026","serial":"1894"},{"range":"напряжение","reg":"19736.11.3P.01105402","name":"Измеритель температуры многоканальный прецизионный МИТ8 № 1895","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-481446785","verifDate":"11.11.2025","validUntil":"10.11.2026","serial":"1895"},{"range":"сопротивление","reg":"19736.11.4P.01105403","name":"Измеритель температуры многоканальный прецизионный МИТ8 № 1895","link":"https://fgis.gost.ru/fundmetrology/cm/results/1-481446786","verifDate":"11.11.2025","validUntil":"10.11.2026","serial":"1895"}];
+
+(function () {
+  const LOCAL_KEY = 'instruments_full_compact';
+  const isCloud = () => CONFIG.API_URL.trim().length > 0;
+
+  let instruments = [];
+  let filteredInstruments = [];
+  let sortField = null;
+  let sortDirection = 'asc';
+  let editId = null;
+  let busy = false;
+
+  const tbody = document.getElementById('tableBody');
+  const searchInput = document.getElementById('searchInput');
+  const addBtn = document.getElementById('addRowBtn');
+  const refreshAllBtn = document.getElementById('refreshAllBtn');
+  const resetBtn = document.getElementById('resetBtn');
+  const rowCountSpan = document.getElementById('rowCount');
+  const progressText = document.getElementById('progressText');
+  const modal = document.getElementById('modalOverlay');
+  const modalTitle = document.getElementById('modalTitle');
+  const fieldRange = document.getElementById('fieldRange');
+  const fieldReg = document.getElementById('fieldReg');
+  const fieldName = document.getElementById('fieldName');
+  const fieldLink = document.getElementById('fieldLink');
+  const fieldVerif = document.getElementById('fieldVerif');
+  const fieldValid = document.getElementById('fieldValid');
+  const fieldSerial = document.getElementById('fieldSerial');
+  const cancelModal = document.getElementById('cancelModalBtn');
+  const saveModal = document.getElementById('saveModalBtn');
+  const toastEl = document.getElementById('toast');
+
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+  function toast(msg, ms) {
+    toastEl.textContent = msg;
+    toastEl.classList.add('show');
+    clearTimeout(toastEl._t);
+    toastEl._t = setTimeout(() => toastEl.classList.remove('show'), ms || 3500);
+  }
+
+  /* ---------- транспорт: облако или локально ---------- */
+  async function api(action, payload) {
+    const url = CONFIG.API_URL.trim() + (CONFIG.API_URL.includes('?') ? '&' : '?') + 'action=' + encodeURIComponent(action);
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(payload || {}),
+      redirect: 'follow'
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    if (!data.ok) throw new Error(data.error || 'Ошибка сервера');
+    return data;
+  }
+
+  function normalize(item) {
+    return {
+      id: item.id || (Date.now() + '-' + Math.random().toString(36).slice(2, 10)),
+      range: item.range || '', reg: item.reg || '', name: item.name || '',
+      link: item.link || '', verifDate: item.verifDate || '',
+      validUntil: item.validUntil || '', serial: item.serial || '',
+      vriId: item.vriId || '', docnum: item.docnum || '', mpDoc: item.mpDoc || '',
+      updatedAt: item.updatedAt || ''
+    };
+  }
+
+  function saveLocal() {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(instruments));
+  }
+
+  async function loadData() {
+    if (isCloud()) {
+      const data = await api('list');
+      if (data.needsSeed) {
+        await api('replaceAll', { records: INITIAL_DATA });
+        return loadData();
+      }
+      instruments = (data.items || []).map(normalize);
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(instruments));
+    } else {
+      const stored = localStorage.getItem(LOCAL_KEY);
+      if (stored) {
+        try { instruments = JSON.parse(stored).map(normalize); }
+        catch (e) { instruments = INITIAL_DATA.map(normalize); }
+      } else {
+        instruments = INITIAL_DATA.map(normalize);
+        saveLocal();
+      }
+    }
+    applySearch();
+  }
+
+  async function upsertRecord(rec) {
+    if (isCloud()) {
+      const r = await api('save', { record: rec });
+      return normalize(r.record || rec);
+    }
+    const idx = instruments.findIndex(i => i.id === rec.id);
+    rec.updatedAt = new Date().toISOString();
+    if (idx !== -1) instruments[idx] = { ...instruments[idx], ...rec };
+    else instruments.push(rec);
+    saveLocal();
+    return rec;
+  }
+
+  async function deleteRecord(id) {
+    if (isCloud()) await api('delete', { id });
+    instruments = instruments.filter(i => i.id !== id);
+    if (!isCloud()) saveLocal();
+  }
+
+  async function replaceAll(records) {
+    if (isCloud()) await api('replaceAll', { records });
+    instruments = records.map(normalize);
+    if (!isCloud()) saveLocal();
+  }
+
+  /* ---------- автообновление из ФГИС ---------- */
+  function mitFromReg(reg) {
+    const m = String(reg || '').match(/^(\d+)\.(\d{2})/);
+    return m ? m[1] + '-' + m[2] : '';
+  }
+
+  function parseDmy(s) {
+    const p = String(s || '').split('.');
+    if (p.length !== 3) return 0;
+    return new Date(+p[2], +p[1] - 1, +p[0]).getTime() || 0;
+  }
+
+  function parseVriId(link) {
+    const m = String(link || '').match(/results\/(?:1-)?(\d+)/);
+    return m ? m[1] : '';
+  }
+
+  function mapRecords(items) {
+    return (items || []).map(it => ({
+      vriId: String(it.vri_id || ''),
+      verifDate: it.verification_date || '',
+      validUntil: it.valid_date || '',
+      docnum: it.result_docnum || '',
+      mpDoc: it.mit_MP_doc || it.mp_doc || '',
+      modification: it.mi_modification || '',
+      title: it.mit_title || '',
+      link: it.vri_id ? 'https://fgis.gost.ru/fundmetrology/cm/results/' + it.vri_id : ''
+    }));
+  }
+
+  async function fgisDirectGroup(serial) {
+    const params = new URLSearchParams({ mi_number: serial, rows: '100' });
+    const res = await fetch('https://fgis.gost.ru/fundmetrology/eapi/vri?' + params.toString());
+    if (!res.ok) throw new Error('ФГИС вернул HTTP ' + res.status);
+    const json = await res.json();
+    return mapRecords((json.result && json.result.items) || []);
+  }
+
+  async function fetchGroup(serial) {
+    if (!serial) return [];
+    if (isCloud()) {
+      const data = await api('fgisGroup', { serial: serial });
+      return data.records || [];
+    }
+    return await fgisDirectGroup(serial);
+  }
+
+  /* Выбор нужной записи среди нескольких поверок одного прибора.
+     Приборы-эталоны (например, Additel 761R) имеют отдельные поверки
+     по давлению, току, напряжению и сопротивлению — у каждой свой номер
+     свидетельства и своя методика поверки. Поэтому сравниваем не только
+     заводской номер, но и цепочку по методике поверки (mpDoc). */
+  function pickRecord(row, records) {
+    if (!records.length) return null;
+    const rv = records.slice().sort((a, b) => parseDmy(b.verifDate) - parseDmy(a.verifDate));
+
+    let own = null;
+    if (row.vriId) own = rv.find(r => r.vriId === row.vriId) || null;
+    if (!own && row.docnum) own = rv.find(r => r.docnum && r.docnum === row.docnum) || null;
+
+    if (own) {
+      if (own.mpDoc) {
+        const chain = rv.filter(r => r.mpDoc === own.mpDoc);
+        if (chain.length) return chain[0];
+      }
+      return own;
+    }
+
+    if (rv.length === 1) return rv[0];
+    return null;
+  }
+
+  async function applyGroup(rows, records) {
+    const used = {};
+    const stats = { updated: 0, unchanged: 0, notFound: 0, ambiguous: 0 };
+    const changed = [];
+
+    rows.forEach(row => {
+      const rec = pickRecord(row, records);
+      if (!rec) {
+        if (records.length) stats.ambiguous++; else stats.notFound++;
+        return;
+      }
+      if (used[rec.vriId]) { stats.ambiguous++; return; }
+      used[rec.vriId] = true;
+
+      const before = [row.verifDate, row.validUntil, row.link].join('|');
+      row.verifDate = rec.verifDate || row.verifDate;
+      row.validUntil = rec.validUntil || '';
+      if (rec.link) row.link = rec.link;
+      row.vriId = rec.vriId || row.vriId;
+      row.docnum = rec.docnum || row.docnum;
+      row.mpDoc = rec.mpDoc || row.mpDoc;
+      row.updatedAt = new Date().toISOString();
+
+      const after = [row.verifDate, row.validUntil, row.link].join('|');
+      if (before === after) stats.unchanged++;
+      else { stats.updated++; changed.push(row); }
+    });
+
+    return { stats, changed };
+  }
+
+  async function refreshRowById(id) {
+    const row = instruments.find(i => i.id === id);
+    if (!row) return;
+    if (!row.serial) { toast('У прибора не указан заводской номер', 4000); return; }
+    progressText.textContent = 'Запрос в ФГИС…';
+    try {
+      const records = await fetchGroup(row.serial);
+      if (!records.length) { toast('В ФГИС нет поверок для зав. № ' + row.serial, 4500); return; }
+      const res = await applyGroup([row], records);
+      if (res.changed.length) await upsertRecord(row);
+      if (res.stats.ambiguous) toast('Найдено несколько поверок (' + records.length + '), нужную определить не удалось. Уточните ссылку на карточку поверки.', 6000);
+      else toast('Обновлено: ' + row.verifDate + ' → годен до ' + (row.validUntil || '—'), 4500);
+    } catch (e) {
+      toast('Ошибка: ' + (e.message === 'Failed to fetch'
+        ? 'браузер блокирует прямой запрос к ФГИС (CORS). Нужен облачный режим.'
+        : e.message), 5500);
+    } finally {
+      progressText.textContent = '';
+      applySearch();
+    }
+  }
+
+  async function refreshAll() {
+    if (busy) return;
+    if (!instruments.length) return;
+    if (!isCloud()) {
+      toast('Массовое обновление работает только в облачном режиме. Настройте CONFIG.API_URL.', 5500);
+      return;
+    }
+    busy = true;
+    refreshAllBtn.disabled = true; addBtn.disabled = true;
+
+    const bySerial = {};
+    instruments.forEach(row => {
+      const key = String(row.serial || '').trim();
+      if (!key) return;
+      (bySerial[key] = bySerial[key] || []).push(row);
+    });
+    const serials = Object.keys(bySerial);
+    const cache = {};
+    const total = { updated: 0, unchanged: 0, notFound: 0, ambiguous: 0, errors: 0 };
+
+    for (let i = 0; i < serials.length; i++) {
+      progressText.textContent = 'Запрос ' + (i + 1) + ' из ' + serials.length + ' (зав. № ' + serials[i] + ')…';
+      try {
+        cache[serials[i]] = await fetchGroup(serials[i]);
+      } catch (e) {
+        cache[serials[i]] = [];
+        total.errors += bySerial[serials[i]].length;
+      }
+      await sleep(300);
+    }
+
+    const allChanged = [];
+    serials.forEach(serial => {
+      const rows = bySerial[serial];
+      const records = cache[serial];
+      const res = applyGroupSync(rows, records, total);
+      res.changed.forEach(r => allChanged.push(r));
+    });
+
+    if (allChanged.length) {
+      progressText.textContent = 'Сохранение…';
+      if (isCloud()) await api('saveMany', { records: allChanged });
+      else saveLocal();
+    }
+
+    progressText.textContent = '';
+    refreshAllBtn.disabled = false; addBtn.disabled = false;
+    busy = false;
+    applySearch();
+    toast('Готово. Обновлено: ' + total.updated + ', без изменений: ' + total.unchanged +
+      ', не найдено: ' + total.notFound + ', неоднозначно: ' + total.ambiguous +
+      (total.errors ? ', ошибок: ' + total.errors : ''), 8000);
+  }
+
+  function applyGroupSync(rows, records, total) {
+    const used = {};
+    const out = { changed: [] };
+    rows.forEach(row => {
+      const rec = pickRecord(row, records);
+      if (!rec) {
+        if (records.length) total.ambiguous++; else total.notFound++;
+        return;
+      }
+      if (used[rec.vriId]) { total.ambiguous++; return; }
+      used[rec.vriId] = true;
+
+      const before = [row.verifDate, row.validUntil, row.link].join('|');
+      row.verifDate = rec.verifDate || row.verifDate;
+      row.validUntil = rec.validUntil || '';
+      if (rec.link) row.link = rec.link;
+      row.vriId = rec.vriId || row.vriId;
+      row.docnum = rec.docnum || row.docnum;
+      row.mpDoc = rec.mpDoc || row.mpDoc;
+      row.updatedAt = new Date().toISOString();
+      const after = [row.verifDate, row.validUntil, row.link].join('|');
+      if (before === after) total.unchanged++;
+      else { total.updated++; out.changed.push(row); }
+    });
+    return out;
+  }
+
+  /* ---------- поиск и сортировка ---------- */
+  function sortInstruments(arr) {
+    if (!sortField) return arr;
+    return arr.slice().sort((a, b) => {
+      let valA = a[sortField] || '', valB = b[sortField] || '';
+      if (sortField === 'verifDate' || sortField === 'validUntil') {
+        valA = parseDmy(valA); valB = parseDmy(valB);
+      } else { valA = String(valA).toLowerCase(); valB = String(valB).toLowerCase(); }
+      if (valA < valB) return sortDirection === 'asc' ? -1 : 1;
+      if (valA > valB) return sortDirection === 'asc' ? 1 : -1;
+      return 0;
+    });
+  }
+
+  function applySearch() {
+    const term = searchInput.value.trim().toLowerCase();
+    if (!term) filteredInstruments = [...instruments];
+    else filteredInstruments = instruments.filter(item => {
+      const hay = [item.range, item.reg, item.name, item.link, item.verifDate, item.validUntil, item.serial]
+        .join(' ').toLowerCase();
+      return hay.includes(term);
+    });
+    if (sortField) filteredInstruments = sortInstruments(filteredInstruments);
+    renderTable();
+  }
+
+  /* ---------- отрисовка ---------- */
+  function escapeHtml(unsafe) {
+    if (!unsafe) return '';
+    return String(unsafe).replace(/[&<>"']/g, m => (
+      { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#039;' }[m]
+    ));
+  }
+
+  function shortenLink(url) {
+    if (!url) return '';
+    if (url.length <= 45) return url;
+    try {
+      const u = new URL(url);
+      let path = u.pathname.split('/').pop() || u.hostname;
+      if (path.length > 20) path = path.slice(0, 18) + '…';
+      return u.hostname + '/…' + path;
+    } catch (e) { return url.slice(0, 40) + '…'; }
+  }
+
+  function renderTable() {
+    if (!filteredInstruments.length) {
+      tbody.innerHTML = '<tr><td colspan="9" class="empty-message">Ничего не найдено</td></tr>';
+      rowCountSpan.textContent = '0';
+      return;
+    }
+    const today = new Date(); today.setHours(0, 0, 0, 0);
+    let html = '';
+    filteredInstruments.forEach((item, index) => {
+      let rowClass = '';
+      const v = parseDmy(item.validUntil);
+      if (v) {
+        const diffDays = (v - today) / 86400000;
+        if (diffDays <= 30) rowClass = 'class="expiring-row"';
+      }
+      html += '<tr data-id="' + item.id + '" ' + rowClass + '>' +
+        '<td class="index-col">' + (index + 1) + '</td>' +
+        '<td>' + escapeHtml(item.range) + '</td>' +
+        '<td>' + escapeHtml(item.reg) + '</td>' +
+        '<td>' + escapeHtml(item.name) + '</td>' +
+        '<td class="link-cell"><a href="' + escapeHtml(item.link || '#') + '" target="_blank" rel="noopener" title="' + escapeHtml(item.link) + '">' + escapeHtml(shortenLink(item.link)) + '</a></td>' +
+        '<td>' + escapeHtml(item.verifDate) + '</td>' +
+        '<td>' + escapeHtml(item.validUntil) + '</td>' +
+        '<td>' + escapeHtml(item.serial) + '</td>' +
+        '<td class="action-btns">' +
+          '<button class="refresh-btn" data-id="' + item.id + '" title="Обновить из ФГИС">🔄</button>' +
+          '<button class="edit-btn" data-id="' + item.id + '" title="Редактировать">✏️</button>' +
+          '<button class="delete-btn" data-id="' + item.id + '" title="Удалить">🗑️</button>' +
+        '</td></tr>';
+    });
+    tbody.innerHTML = html;
+    rowCountSpan.textContent = filteredInstruments.length;
+
+    tbody.querySelectorAll('.edit-btn').forEach(btn => {
+      btn.addEventListener('click', e => { e.stopPropagation(); openEditModal(e.currentTarget.dataset.id); });
+    });
+    tbody.querySelectorAll('.delete-btn').forEach(btn => {
+      btn.addEventListener('click', e => { e.stopPropagation(); onDelete(e.currentTarget.dataset.id); });
+    });
+    tbody.querySelectorAll('.refresh-btn').forEach(btn => {
+      btn.addEventListener('click', async e => {
+        e.stopPropagation();
+        if (busy) return;
+        const id = e.currentTarget.dataset.id;
+        e.currentTarget.textContent = '⏳';
+        progressText.textContent = 'Запрос в ФГИС…';
+        await refreshRowById(id);
+      });
+    });
+  }
+
+  async function onDelete(id) {
+    if (!confirm('Удалить прибор из реестра?')) return;
+    const prev = [...instruments];
+    await deleteRecord(id);
+    applySearch();
+    toast('Прибор удалён. Чтобы вернуть всё, нажмите «Исходный список».', 4000);
+    return prev;
+  }
+
+  /* ---------- модальное окно ---------- */
+  function openModal(title, item) {
+    editId = item ? item.id : null;
+    modalTitle.textContent = title;
+    if (item) {
+      fieldRange.value = item.range || ''; fieldReg.value = item.reg || '';
+      fieldName.value = item.name || ''; fieldLink.value = item.link || '';
+      fieldVerif.value = item.verifDate || ''; fieldValid.value = item.validUntil || '';
+      fieldSerial.value = item.serial || '';
+    } else {
+      fieldRange.value = fieldReg.value = fieldName.value = fieldLink.value = '';
+      fieldVerif.value = fieldValid.value = fieldSerial.value = '';
+    }
+    modal.classList.add('active');
+  }
+
+  function closeModal() {
+    modal.classList.remove('active');
+    editId = null;
+  }
+
+  function openEditModal(id) {
+    const item = instruments.find(i => i.id === id);
+    if (item) openModal('✏️ Редактировать прибор', item);
+  }
+
+  async function saveFromModal() {
+    const data = {
+      range: fieldRange.value.trim(), reg: fieldReg.value.trim(),
+      name: fieldName.value.trim(), link: fieldLink.value.trim(),
+      verifDate: fieldVerif.value.trim(), validUntil: fieldValid.value.trim(),
+      serial: fieldSerial.value.trim()
+    };
+    if (!data.range) { alert('Поле "Диапазон" обязательно'); return; }
+    try {
+      if (editId) {
+        const item = instruments.find(i => i.id === editId);
+        const saved = await upsertRecord({ ...item, ...data });
+        const idx = instruments.findIndex(i => i.id === editId);
+        if (idx !== -1) instruments[idx] = saved;
+      } else {
+        const rec = normalize({ ...data, id: Date.now() + '-' + Math.random().toString(36).slice(2, 10) });
+        const saved = await upsertRecord(rec);
+        if (!instruments.some(i => i.id === saved.id)) instruments.push(saved);
+      }
+      applySearch();
+      closeModal();
+      toast('Сохранено');
+    } catch (e) {
+      alert('Не удалось сохранить: ' + e.message);
+    }
+  }
+
+  function initSort() {
+    document.querySelectorAll('.sortable').forEach(th => {
+      th.addEventListener('click', () => {
+        const field = th.dataset.field;
+        if (sortField === field) sortDirection = sortDirection === 'asc' ? 'desc' : 'asc';
+        else { sortField = field; sortDirection = 'asc'; }
+        document.querySelectorAll('.sortable .sort-indicator').forEach(i => i.innerHTML = '');
+        const ind = th.querySelector('.sort-indicator');
+        if (ind) ind.innerHTML = sortDirection === 'asc' ? ' ▲' : ' ▼';
+        applySearch();
+      });
+    });
+  }
+
+  /* ---------- интерфейс ---------- */
+  searchInput.addEventListener('input', applySearch);
+  addBtn.addEventListener('click', () => openModal('➕ Добавить новый прибор', null));
+  refreshAllBtn.addEventListener('click', refreshAll);
+  cancelModal.addEventListener('click', closeModal);
+  saveModal.addEventListener('click', saveFromModal);
+  modal.addEventListener('click', e => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && modal.classList.contains('active')) closeModal(); });
+
+  resetBtn.addEventListener('click', async () => {
+    if (!confirm('Вернуть исходный список? Все изменения, включая результаты автообновления, будут потеряны.')) return;
+    try {
+      await replaceAll(INITIAL_DATA);
+      sortField = null; sortDirection = 'asc';
+      document.querySelectorAll('.sortable .sort-indicator').forEach(i => i.innerHTML = '');
+      applySearch();
+      toast('Исходный список восстановлен');
+    } catch (e) { alert('Не удалось восстановить: ' + e.message); }
+  });
+
+  /* ---------- запуск ---------- */
+  const badge = document.getElementById('syncBadge');
+  if (isCloud()) { badge.textContent = 'облако'; badge.className = 'sync-badge sync-cloud'; }
+  else { document.getElementById('setupBanner').style.display = 'block'; }
+
+  loadData().catch(e => {
+    console.error(e);
+    toast('Не удалось загрузить данные из облака, показан локальный кеш', 6000);
+    const stored = localStorage.getItem(LOCAL_KEY);
+    instruments = stored ? JSON.parse(stored).map(normalize) : INITIAL_DATA.map(normalize);
+    applySearch();
+  });
+  initSort();
+})();
+</script>
+</body>
+</html>
